@@ -1,4 +1,5 @@
 from torch.utils.data import DataLoader
+from torch.utils.data.distributed import DistributedSampler
 from typing import Any
 
 def get_data(path:str,dataset:str,augment:bool=False,T:int=None) -> tuple[Any,Any]:
@@ -23,9 +24,11 @@ def get_data(path:str,dataset:str,augment:bool=False,T:int=None) -> tuple[Any,An
     elif dataset=='ImageNet100':
         import ImageNet100.dataset
         train_data,test_data=ImageNet100.dataset.get_dataset(path)
-    elif dataset=='ImageNet1K':
-        import ImageNet1K.dataset
-        train_data,test_data=ImageNet1K.dataset.get_dataset(path)
+    elif dataset=='ImageNet':
+        import ImageNet.dataset
+        train_data,test_data=ImageNet.dataset.get_dataset(path)
+    else:
+        raise ValueError(f'Unsupported dataset: {dataset}.')
     return train_data,test_data
 
 def get_dataloader(train_data:Any,test_data:Any,batch_size:int,shuffle:bool) -> tuple[DataLoader,DataLoader]:
@@ -69,11 +72,19 @@ def load_dataset_imagenet100(path:str,batch_size:int,shuffle:bool) -> tuple[Data
     data_shape=(3,224,224)
     return train_loader,test_loader,data_shape
 
-def load_dataset_imagenet1k(path:str,batch_size:int,shuffle:bool) -> tuple[DataLoader,DataLoader,tuple[int,int,int]]:
-    train_data,test_data=get_data(path,'ImageNet1K')
-    train_loader,test_loader=get_dataloader(train_data,test_data,batch_size,shuffle)
+def load_dataset_imagenet(path:str,batch_size:int,shuffle:bool,distribute:bool=False,
+                            num_workers:int=0) -> tuple[DataLoader,DataLoader,tuple[int,int,int]] | tuple[DataLoader,DataLoader,DistributedSampler,tuple[int,int,int]]:
+    train_data,test_data=get_data(path,'ImageNet')
     data_shape=(3,224,224)
-    return train_loader,test_loader,data_shape
+    if distribute:
+        train_sampler=DistributedSampler(train_data)
+        train_loader=DataLoader(dataset=train_data,batch_size=batch_size,sampler=train_sampler,num_workers=num_workers,
+                                pin_memory=True)
+        test_loader=DataLoader(dataset=test_data,batch_size=batch_size,shuffle=False,num_workers=num_workers,pin_memory=True)
+        return train_loader,test_loader,train_sampler,data_shape
+    else:
+        train_loader,test_loader=get_dataloader(train_data,test_data,batch_size,shuffle)
+        return train_loader,test_loader,data_shape
 
 def load_dataset_ncaltech101(T:int,path:str,batch_size:int,shuffle:bool) -> tuple[DataLoader,DataLoader,tuple[int,int,int]]:
     train_data,test_data=get_data(path,'NCaltech101',T=T)

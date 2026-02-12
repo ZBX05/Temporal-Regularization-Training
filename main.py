@@ -6,7 +6,6 @@ sys.path.append(root_path)
 
 from model import SNN
 from train import *
-from train_distribute import *
 from dataset import *
 import argparse
 import random
@@ -17,11 +16,10 @@ def main():
     # Device
     parser.add_argument('--cpu',type=int,default=0,help='Disable CUDA and run on CPU.')
     parser.add_argument('--parallel',type=int,default=0,help='Whither to use multiple GPUs.')
-    parser.add_argument('--distribute',type=int,default=0,help='Whither to use distributed training. Default: False.')
     parser.add_argument('--gpu',type=str,default='0',help='GPU(s) ID. When using parallel training, the IDs must be specified as a string of comma-separated integers, like 0-1-2-3. Default: 0.')
     parser.add_argument('--seed',type=int,default=42,help='Random seed. Default: 42.')
     # Dataset
-    parser.add_argument('--dataset',type=str,choices=['CIFAR10','CIFAR100','DVSCIFAR10','ImageNet100','ImageNet1K','NCaltech101'],default='CIFAR10',help='Choice of the dataset: CIFAR10 (CIFAR10), CIFAR100 (CIFAR100), ImageNet100 (ImageNet100), DVS-CIFAR10 (DVSCIFAR10), N-Caltech101 (NCaltech101). Default: CIFAR10.')
+    parser.add_argument('--dataset',type=str,choices=['CIFAR10','CIFAR100','DVSCIFAR10','ImageNet100','ImageNet','NCaltech101'],default='CIFAR10',help='Choice of the dataset: CIFAR10 (CIFAR10), CIFAR100 (CIFAR100), ImageNet100 (ImageNet100), DVS-CIFAR10 (DVSCIFAR10), N-Caltech101 (NCaltech101). Default: CIFAR10.')
     parser.add_argument('--augment',type=int,default=1,help='Whether to use cutout for CIFAR-10 and CIFAR10-DVS. Default: True.')
     #Training
     parser.add_argument('--save_checkpoint',type=int,default=0,help='Whether to save the checkpoints. Default: False.')
@@ -65,7 +63,6 @@ def main():
     args=parser.parse_args()
 
     seed=args.seed
-    torch.manual_seed(seed)
     random.seed(seed)
     os.environ['PYTHONHASHSEED']=str(seed)
     np.random.seed(seed)
@@ -124,20 +121,13 @@ def main():
         if args.topology=='VGGSNN':
             args.model='VGGSNN'
             args.topology=f'CONVNP-64-3-1-1_CONVAP-128-3-1-1_CONVNP-256-3-1-1_CONVAP-256-3-1-1_CONVNP-512-3-1-1_CONVAP-512-3-1-1_CONVNP-512-3-1-1_CONVAP-512-3-1-1_L-{args.label_size}'
-    elif args.dataset=='ImageNet100':
-        train_data_loader,test_data_loader,input_shape=load_dataset_imagenet100(experiment_path+'/data',args.batch_size,True)
-        args.label_size=100
-        args.expend_time=True
-        if args.topology=='ResNet-34':
-            args.model='ResNet-34'
-            args.topology=f'CONV-64-7-2-3-3-2-1_RES-64-3=3-1=1-1=1_RES-64-3=3-1=1-1=1_RES-64-3=3-1=1-1=1_RES-128-3=3-2=1-1=1_RES-128-3=3-1=1-1=1_RES-128-3=3-1=1-1=1_RES-128-3=3-1=1-1=1_RES-256-3=3-2=1-1=1_RES-256-3=3-1=1-1=1_RES-256-3=3-1=1-1=1_RES-256-3=3-1=1-1=1_RES-256-3=3-1=1-1=1_RES-256-3=3-1=1-1=1_RES-512-3=3-2=1-1=1_RES-512-3=3-1=1-1=1_RES-512-3=3-1=1-1=1-_L-{args.label_size}'
-        if args.topology=='SEW-ResNet-34':
-            # args.expend_time=False
-            args.model='SEW-ResNet-34'
-            args.topology=f'CONV-64-7-2-3-3-2-1_SEWRES~ADD-64-3=3-1=1-1=1_SEWRES~ADD-64-3=3-1=1-1=1_SEWRES~ADD-64-3=3-1=1-1=1_SEWRES~ADD-128-3=3-2=1-1=1_SEWRES~ADD-128-3=3-1=1-1=1_SEWRES~ADD-128-3=3-1=1-1=1_SEWRES~ADD-128-3=3-1=1-1=1_SEWRES~ADD-256-3=3-2=1-1=1_SEWRES~ADD-256-3=3-1=1-1=1_SEWRES~ADD-256-3=3-1=1-1=1_SEWRES~ADD-256-3=3-1=1-1=1_SEWRES~ADD-256-3=3-1=1-1=1_SEWRES~ADD-256-3=3-1=1-1=1_SEWRES~ADD-512-3=3-2=1-1=1_SEWRES~ADD-512-3=3-1=1-1=1_SEWRES~ADD-512-3=3-1=1-1=1-_L-{args.label_size}'
-    elif args.dataset=='ImageNet1K':
-        train_data_loader,test_data_loader,input_shape=load_dataset_imagenet100(experiment_path+'/data',args.batch_size,True)
-        args.label_size=1000
+    elif args.dataset=='ImageNet100' or args.dataset=='ImageNet':
+        if args.dataset=='ImageNet100':
+            train_data_loader,test_data_loader,input_shape=load_dataset_imagenet100(experiment_path+'/data',args.batch_size,True)
+            args.label_size=100
+        elif args.dataset=='ImageNet':
+            train_data_loader,test_data_loader,input_shape=load_dataset_imagenet(experiment_path+'/data',args.batch_size,True)
+            args.label_size=1000
         args.expend_time=True
         if args.topology=='ResNet-34':
             args.model='ResNet-34'
@@ -160,9 +150,6 @@ def main():
 
     model=SNN(args.topology,args.T,input_shape,args.dropout,args.norm,args.v_threshold,args.v_reset,args.tau,args.surrogate_type,
               surrogate_param,args.expend_time,args.init)
-    if args.distribute:
-        train_distribute(args,model,train_data_loader,test_data_loader,device,experiment_path)
-        return
     if args.parallel:
         model=torch.nn.DataParallel(model)
     train(args,model,train_data_loader,test_data_loader,device,experiment_path)
